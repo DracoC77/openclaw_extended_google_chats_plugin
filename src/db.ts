@@ -7,7 +7,6 @@
 import Database from "better-sqlite3";
 import { mkdirSync } from "fs";
 import { dirname } from "path";
-import { config } from "./config";
 
 export interface StoredMessage {
   id: string;
@@ -44,10 +43,9 @@ CREATE TABLE IF NOT EXISTS auth (
 export class ChatDatabase {
   private db: Database.Database;
 
-  constructor(dbPath?: string) {
-    const path = dbPath || config.dbPath;
-    mkdirSync(dirname(path), { recursive: true });
-    this.db = new Database(path);
+  constructor(dbPath: string) {
+    mkdirSync(dirname(dbPath), { recursive: true });
+    this.db = new Database(dbPath);
     this.db.pragma("journal_mode = WAL");
     this.db.exec(SCHEMA);
   }

@@ -1,20 +1,17 @@
 /**
- * MCP tool registrations for Google Chat.
+ * OpenClaw tool registrations for Google Chat.
  *
- * Registers tools on the low-level Server instance that let the agent
+ * Registers tools via api.registerTool() that let the agent
  * read, send, and manage Google Chat messages.
  */
 
-import { Server } from "@modelcontextprotocol/sdk/server/index.js";
-import {
-  CallToolRequestSchema,
-  ListToolsRequestSchema,
-} from "@modelcontextprotocol/sdk/types.js";
-import { ChatDatabase, StoredMessage } from "./db";
-import { Poller } from "./poller";
-import { sendMessage } from "./chat-api";
-import { buildConsentUrl } from "./auth";
-import { config } from "./config";
+import { Type } from "@sinclair/typebox";
+import type { OpenClawPluginApi } from "./plugin-types.js";
+import type { PluginConfig } from "./config.js";
+import type { ChatDatabase, StoredMessage } from "./db.js";
+import type { Poller } from "./poller.js";
+import { sendMessage } from "./chat-api.js";
+import { buildConsentUrl } from "./auth.js";
 
 function formatMessages(messages: StoredMessage[]): string {
   if (messages.length === 0) return "No messages found.";
@@ -23,95 +20,68 @@ function formatMessages(messages: StoredMessage[]): string {
     .join("\n");
 }
 
-const TOOLS = [
-  {
-    name: "google_chat_read",
-    description:
-      "Read recent messages from the Google Chat group. " +
-      "Use this to catch up on what friends have been talking about.",
-    inputSchema: {
-      type: "object" as const,
-      properties: {
-        since: {
-          type: "string",
-          description:
-            'ISO-8601 timestamp to fetch messages after, e.g. "2026-02-20T10:00:00Z". Omit for the most recent messages.',
-        },
-        limit: {
-          type: "number",
-          description: "Maximum number of messages to return (default 50).",
-        },
-        sender: {
-          type: "string",
-          description: "Filter messages by sender name (partial match).",
-        },
-      },
-    },
-  },
-  {
-    name: "google_chat_unread",
-    description:
-      "Get unread messages from the Google Chat group since you last checked. " +
-      "Automatically marks messages as read afterward.",
-    inputSchema: {
-      type: "object" as const,
-      properties: {},
-    },
-  },
-  {
-    name: "google_chat_send",
-    description:
-      "Send a message to the Google Chat group on behalf of the user. " +
-      "The message will appear as coming from the user's Google account.",
-    inputSchema: {
-      type: "object" as const,
-      properties: {
-        text: {
-          type: "string",
-          description: "The message text to send.",
-        },
-      },
-      required: ["text"],
-    },
-  },
-  {
-    name: "google_chat_status",
-    description:
-      "Check the status of the Google Chat integration — " +
-      "whether it's authenticated, polling mode, unread count, etc.",
-    inputSchema: {
-      type: "object" as const,
-      properties: {},
-    },
-  },
-];
-
 export function registerTools(
-  server: Server,
+  api: OpenClawPluginApi,
+  cfg: PluginConfig,
   db: ChatDatabase,
   poller: Poller
 ): void {
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: TOOLS,
-  }));
-
-  server.setRequestHandler(CallToolRequestSchema, async (request) => {
-    const { name, arguments: args } = request.params;
-
-    switch (name) {
-      case "google_chat_read": {
+  // -- google_chat_read --
+  api.registerTool(
+    {
+      name: "google_chat_read",
+      label: "Google Chat Read",
+      description:
+        "Read recent messages from the Google Chat group. " +
+        "Use this to catch up on what friends have been talking about.",
+      parameters: Type.Object({
+        since: Type.Optional(
+          Type.String({
+            description:
+              'ISO-8601 timestamp to fetch messages after, e.g. "2026-02-20T10:00:00Z". Omit for the most recent messages.',
+          })
+        ),
+        limit: Type.Optional(
+          Type.Number({
+            description: "Maximum number of messages to return (default 50).",
+          })
+        ),
+        sender: Type.Optional(
+          Type.String({
+            description: "Filter messages by sender name (partial match).",
+          })
+        ),
+      }),
+      async execute(_toolCallId, params) {
+        const { since, limit, sender } = params as {
+          since?: string;
+          limit?: number;
+          sender?: string;
+        };
         poller.touch();
         const messages = db.getMessages({
-          since: args?.since as string | undefined,
-          limit: (args?.limit as number) || 50,
-          sender: args?.sender as string | undefined,
+          since,
+          limit: limit || 50,
+          sender,
         });
         return {
           content: [{ type: "text" as const, text: formatMessages(messages) }],
         };
-      }
+      },
+    },
+    { name: "google_chat_read" }
+  );
 
-      case "google_chat_unread": {
+  // -- google_chat_unread --
+  api.registerTool(
+    {
+      name: "google_chat_unread",
+      label: "Google Chat Unread",
+      description:
+        "Get unread messages from the Google Chat group since you last checked. " +
+        "Automatically marks messages as read afterward.",
+      parameters: Type.Object({}),
+      async execute() {
         poller.touch();
         const messages = db.getUnreadMessages();
         if (messages.length > 0) {
@@ -122,21 +92,27 @@ export function registerTools(
             ? "No unread messages."
             : `${messages.length} unread message(s):\n\n${formatMessages(messages)}`;
         return { content: [{ type: "text" as const, text }] };
-      }
+      },
+    },
+    { name: "google_chat_unread" }
+  );
 
-      case "google_chat_send": {
+  // -- google_chat_send --
+  api.registerTool(
+    {
+      name: "google_chat_send",
+      label: "Google Chat Send",
+      description:
+        "Send a message to the Google Chat group on behalf of the user. " +
+        "The message will appear as coming from the user's Google account.",
+      parameters: Type.Object({
+        text: Type.String({ description: "The message text to send." }),
+      }),
+      async execute(_toolCallId, params) {
+        const { text } = params as { text: string };
         poller.touch();
-        const msgText = args?.text as string;
-        if (!msgText) {
-          return {
-            content: [
-              { type: "text" as const, text: "Error: 'text' is required." },
-            ],
-            isError: true,
-          };
-        }
         try {
-          const msg = await sendMessage(db, msgText);
+          const msg = await sendMessage(cfg, db, text);
           db.upsertMessages([msg]);
           return {
             content: [
@@ -151,16 +127,27 @@ export function registerTools(
                 text: `Failed to send message: ${err.message}`,
               },
             ],
-            isError: true,
           };
         }
-      }
+      },
+    },
+    { name: "google_chat_send" }
+  );
 
-      case "google_chat_status": {
+  // -- google_chat_status --
+  api.registerTool(
+    {
+      name: "google_chat_status",
+      label: "Google Chat Status",
+      description:
+        "Check the status of the Google Chat integration — " +
+        "whether it's authenticated, polling mode, unread count, etc.",
+      parameters: Type.Object({}),
+      async execute() {
         const authenticated = db.getAuth("refresh_token") !== null;
         const lines = [
           `Authenticated: ${authenticated ? "Yes" : "No — complete OAuth setup first"}`,
-          `Space: ${config.googleChatSpaceId}`,
+          `Space: ${cfg.googleChatSpaceId}`,
           `Poll mode: ${poller.currentMode}`,
           `Last poll: ${db.getState("last_poll_at") || "never"}`,
           `Total messages stored: ${db.messageCount()}`,
@@ -168,21 +155,13 @@ export function registerTools(
         ];
         if (!authenticated) {
           lines.push("");
-          lines.push("To authenticate, open this URL in a browser:");
-          lines.push(buildConsentUrl());
+          lines.push("To authenticate, visit the /google-chat-monitor/auth/url endpoint in your browser.");
         }
         return {
           content: [{ type: "text" as const, text: lines.join("\n") }],
         };
-      }
-
-      default:
-        return {
-          content: [
-            { type: "text" as const, text: `Unknown tool: ${name}` },
-          ],
-          isError: true,
-        };
-    }
-  });
+      },
+    },
+    { name: "google_chat_status" }
+  );
 }

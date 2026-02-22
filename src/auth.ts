@@ -8,28 +8,28 @@
  */
 
 import { google } from "googleapis";
-import { config } from "./config";
-import { ChatDatabase } from "./db";
+import type { PluginConfig } from "./config.js";
+import type { ChatDatabase } from "./db.js";
 
 const { OAuth2 } = google.auth;
 
-function makeOAuth2Client() {
+function makeOAuth2Client(cfg: PluginConfig) {
   return new OAuth2(
-    config.googleClientId,
-    config.googleClientSecret,
-    config.oauthRedirectUri
+    cfg.googleClientId,
+    cfg.googleClientSecret,
+    cfg.oauthRedirectUri
   );
 }
 
 /**
  * Return the URL the user should open in a browser to grant consent.
  */
-export function buildConsentUrl(): string {
-  const client = makeOAuth2Client();
+export function buildConsentUrl(cfg: PluginConfig): string {
+  const client = makeOAuth2Client(cfg);
   return client.generateAuthUrl({
     access_type: "offline",
     prompt: "consent",
-    scope: [...config.scopes],
+    scope: [...cfg.scopes],
   });
 }
 
@@ -37,10 +37,11 @@ export function buildConsentUrl(): string {
  * Exchange an authorization code for tokens and store them in the database.
  */
 export async function exchangeCode(
+  cfg: PluginConfig,
   code: string,
   db: ChatDatabase
 ): Promise<void> {
-  const client = makeOAuth2Client();
+  const client = makeOAuth2Client(cfg);
   const { tokens } = await client.getToken(code);
 
   if (tokens.refresh_token) {
@@ -63,6 +64,7 @@ export async function exchangeCode(
  * Returns null if no tokens are stored.
  */
 export function loadCredentials(
+  cfg: PluginConfig,
   db: ChatDatabase
 ): InstanceType<typeof OAuth2> | null {
   const refreshToken = db.getAuth("refresh_token");
@@ -70,7 +72,7 @@ export function loadCredentials(
     return null;
   }
 
-  const client = makeOAuth2Client();
+  const client = makeOAuth2Client(cfg);
   client.setCredentials({
     refresh_token: refreshToken,
     access_token: db.getAuth("access_token") || undefined,
@@ -79,7 +81,7 @@ export function loadCredentials(
       : undefined,
   });
 
-  // Listen for token refresh events to persist new tokens
+  // Persist refreshed tokens automatically
   client.on("tokens", (tokens) => {
     if (tokens.access_token) {
       db.setAuth("access_token", tokens.access_token);

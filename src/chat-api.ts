@@ -6,9 +6,9 @@
  */
 
 import { google, chat_v1 } from "googleapis";
-import { config } from "./config";
-import { loadCredentials } from "./auth";
-import { ChatDatabase } from "./db";
+import type { PluginConfig } from "./config.js";
+import { loadCredentials } from "./auth.js";
+import type { ChatDatabase } from "./db.js";
 
 export interface ChatMessage {
   id: string;
@@ -18,8 +18,8 @@ export interface ChatMessage {
   created_at: string;
 }
 
-function getService(db: ChatDatabase): chat_v1.Chat {
-  const auth = loadCredentials(db);
+function getService(cfg: PluginConfig, db: ChatDatabase): chat_v1.Chat {
+  const auth = loadCredentials(cfg, db);
   if (!auth) {
     throw new Error(
       "Not authenticated. Complete the OAuth flow first."
@@ -29,35 +29,21 @@ function getService(db: ChatDatabase): chat_v1.Chat {
 }
 
 /**
- * Return metadata for the configured space.
- */
-export async function getSpaceInfo(
-  db: ChatDatabase
-): Promise<{ name: string; displayName: string; type: string }> {
-  const chat = getService(db);
-  const res = await chat.spaces.get({ name: config.googleChatSpaceId });
-  return {
-    name: res.data.name || "",
-    displayName: res.data.displayName || "",
-    type: res.data.spaceType || "",
-  };
-}
-
-/**
  * Fetch messages from the configured space.
  * Returns normalised messages, oldest first.
  */
 export async function listMessages(
+  cfg: PluginConfig,
   db: ChatDatabase,
   opts?: { after?: Date; pageSize?: number }
 ): Promise<ChatMessage[]> {
-  const chat = getService(db);
+  const chat = getService(cfg, db);
   const allMessages: ChatMessage[] = [];
   let pageToken: string | undefined;
 
   let filter = "";
   if (opts?.after) {
-    const ts = opts.after.toISOString().replace("Z", "000Z").slice(0, -1) + "Z";
+    const ts = opts.after.toISOString();
     filter = `createTime > "${ts}"`;
   }
 
@@ -65,7 +51,7 @@ export async function listMessages(
 
   do {
     const res = await chat.spaces.messages.list({
-      parent: config.googleChatSpaceId,
+      parent: cfg.googleChatSpaceId,
       pageSize,
       filter: filter || undefined,
       pageToken,
@@ -87,12 +73,13 @@ export async function listMessages(
  * Send a text message to the configured space as the authenticated user.
  */
 export async function sendMessage(
+  cfg: PluginConfig,
   db: ChatDatabase,
   text: string
 ): Promise<ChatMessage> {
-  const chat = getService(db);
+  const chat = getService(cfg, db);
   const res = await chat.spaces.messages.create({
-    parent: config.googleChatSpaceId,
+    parent: cfg.googleChatSpaceId,
     requestBody: { text },
   });
   return normalize(res.data);

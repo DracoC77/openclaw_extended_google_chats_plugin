@@ -1,33 +1,47 @@
-services:
-  google-chat-monitor:
-    build: .
-    container_name: openclaw-google-chat-monitor
-    restart: unless-stopped
-    ports:
-      - "127.0.0.1:3100:3100"
-    volumes:
-      - google-chat-data:/data
-    env_file:
-      - .env
-    environment:
-      - DB_PATH=/data/google_chat.db
-      - TRANSPORT=sse
-      - PORT=3100
+# Docker Compose for building and deploying the Google Chat Monitor plugin
+# alongside an existing OpenClaw Docker deployment.
+#
+# This compose file builds the plugin and mounts it into the OpenClaw
+# container's extensions directory.
+#
+# Usage:
+#   1. Merge this into your OpenClaw docker-compose.override.yml, or
+#   2. Run this alongside your OpenClaw compose with a shared network.
 
-  # To integrate with an existing LibreChat/OpenClaw docker-compose, either:
+services:
+  # Build helper — builds the plugin. Not a running service.
+  google-chat-monitor-build:
+    build: .
+    container_name: google-chat-monitor-build
+    entrypoint: ["echo", "Build complete"]
+
+  # Example: How to integrate with your OpenClaw docker-compose.override.yml
   #
-  #   1. Add this service block to your LibreChat docker-compose.yml, or
-  #   2. Use an external Docker network shared between the two compose files:
+  # services:
+  #   openclaw:
+  #     volumes:
+  #       # Mount the built plugin into OpenClaw's extensions directory
+  #       - ./path/to/openclaw_extended_google_chats_plugin:/app/extensions/google-chat-monitor
+  #       # Persistent volume for the SQLite database
+  #       - google-chat-data:/data
   #
-  #   networks:
-  #     default:
-  #       name: librechat-network
-  #       external: true
-  #
-  # Then configure in librechat.yaml:
-  #   mcpServers:
-  #     google-chat:
-  #       url: http://openclaw-google-chat-monitor:3100/sse
+  # Then in openclaw.json:
+  #   {
+  #     "plugins": {
+  #       "entries": {
+  #         "google-chat-monitor": {
+  #           "enabled": true,
+  #           "config": {
+  #             "googleClientId": "your-client-id",
+  #             "googleClientSecret": "your-secret",
+  #             "googleChatSpaceId": "spaces/XXXXXXXXX",
+  #             "oauthRedirectUri": "http://YOUR_HOST:3000/google-chat-monitor/auth/callback",
+  #             "dbPath": "/data/google_chat_monitor.db"
+  #           }
+  #         }
+  #       }
+  #     }
+  #   }
 
 volumes:
   google-chat-data:

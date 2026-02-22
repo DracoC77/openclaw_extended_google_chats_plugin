@@ -1,0 +1,47 @@
+{
+  "id": "google-chat-monitor",
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "googleClientId": {
+        "type": "string",
+        "description": "Google OAuth Client ID from GCP Console"
+      },
+      "googleClientSecret": {
+        "type": "string",
+        "description": "Google OAuth Client Secret from GCP Console"
+      },
+      "googleChatSpaceId": {
+        "type": "string",
+        "description": "Google Chat space ID (e.g. spaces/XXXXXXXXX)"
+      },
+      "oauthRedirectUri": {
+        "type": "string",
+        "description": "OAuth redirect URI (must match GCP Console)",
+        "default": "http://localhost:3000/google-chat-monitor/auth/callback"
+      },
+      "dbPath": {
+        "type": "string",
+        "description": "SQLite database path",
+        "default": "/data/google_chat_monitor.db"
+      },
+      "pollActiveInterval": {
+        "type": "number",
+        "description": "Active polling interval in seconds",
+        "default": 30
+      },
+      "pollIdleInterval": {
+        "type": "number",
+        "description": "Idle polling interval in seconds",
+        "default": 14400
+      },
+      "pollDecayTimeout": {
+        "type": "number",
+        "description": "Seconds of inactivity before decaying to idle",
+        "default": 600
+      }
+    },
+    "required": ["googleClientId", "googleClientSecret", "googleChatSpaceId"]
+  }
+}

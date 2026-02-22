@@ -8,21 +8,30 @@
  *      └──(10min no calls)───────┘
  */
 
-import { config } from "./config";
-import { ChatDatabase } from "./db";
-import { listMessages } from "./chat-api";
+import type { PluginConfig } from "./config.js";
+import type { ChatDatabase } from "./db.js";
+import { listMessages } from "./chat-api.js";
 
 export type PollMode = "idle" | "active";
 
+export interface PollerLogger {
+  info: (msg: string, ...args: unknown[]) => void;
+  error: (msg: string, ...args: unknown[]) => void;
+}
+
 export class Poller {
+  private cfg: PluginConfig;
   private db: ChatDatabase;
+  private log: PollerLogger;
   private mode: PollMode = "idle";
   private lastToolTouch = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private running = false;
 
-  constructor(db: ChatDatabase) {
+  constructor(cfg: PluginConfig, db: ChatDatabase, log: PollerLogger) {
+    this.cfg = cfg;
     this.db = db;
+    this.log = log;
   }
 
   get currentMode(): PollMode {
@@ -35,9 +44,8 @@ export class Poller {
   touch(): void {
     this.lastToolTouch = Date.now();
     if (this.mode !== "active") {
-      console.log("[poller] Boosted to ACTIVE");
+      this.log.info("Polling boosted to ACTIVE");
       this.mode = "active";
-      // Restart the timer with the active interval
       this.scheduleNext();
     }
   }
@@ -45,7 +53,7 @@ export class Poller {
   start(): void {
     if (this.running) return;
     this.running = true;
-    console.log(`[poller] Started in ${this.mode} mode`);
+    this.log.info(`Poller started in ${this.mode} mode`);
     this.poll();
   }
 
@@ -55,7 +63,7 @@ export class Poller {
       clearTimeout(this.timer);
       this.timer = null;
     }
-    console.log("[poller] Stopped");
+    this.log.info("Poller stopped");
   }
 
   private async poll(): Promise<void> {
@@ -64,9 +72,9 @@ export class Poller {
     // Check for decay: ACTIVE → IDLE after timeout
     if (this.mode === "active" && this.lastToolTouch > 0) {
       const elapsed = (Date.now() - this.lastToolTouch) / 1000;
-      if (elapsed > config.pollDecayTimeout) {
-        console.log(
-          `[poller] No tool activity for ${Math.round(elapsed)}s, decaying to IDLE`
+      if (elapsed > this.cfg.pollDecayTimeout) {
+        this.log.info(
+          `No tool activity for ${Math.round(elapsed)}s, decaying to IDLE`
         );
         this.mode = "idle";
       }
@@ -76,21 +84,21 @@ export class Poller {
     try {
       const latest = this.db.latestMessageTime();
       const after = latest ? new Date(latest) : undefined;
-      const messages = await listMessages(this.db, { after });
+      const messages = await listMessages(this.cfg, this.db, { after });
 
       this.db.setState("last_poll_at", new Date().toISOString());
 
       if (messages.length > 0) {
         const inserted = this.db.upsertMessages(messages);
         if (inserted > 0) {
-          console.log(`[poller] Fetched ${inserted} new message(s)`);
+          this.log.info(`Fetched ${inserted} new message(s)`);
         }
       }
     } catch (err: any) {
       if (err.message?.includes("Not authenticated")) {
         // Silently skip — not authenticated yet
       } else {
-        console.error("[poller] Poll cycle failed:", err.message || err);
+        this.log.error(`Poll cycle failed: ${err.message || err}`);
       }
     }
 
@@ -105,8 +113,8 @@ export class Poller {
 
     const interval =
       this.mode === "active"
-        ? config.pollActiveInterval
-        : config.pollIdleInterval;
+        ? this.cfg.pollActiveInterval
+        : this.cfg.pollIdleInterval;
 
     this.timer = setTimeout(() => this.poll(), interval * 1000);
   }
